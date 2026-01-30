@@ -1,0 +1,25 @@
+# Visual Studio / VS
+.vs/
+*.user
+*.suo
+*.sln.docstates
+
+# Build outputs
+**/bin/
+**/obj/
+
+# Rider/VSCode
+.idea/
+.vscode/
+
+# Logs
+*.log
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Secrets / local settings
+**/appsettings.Development.json
+**/appsettings.*.json
+!**/appsettings.json
