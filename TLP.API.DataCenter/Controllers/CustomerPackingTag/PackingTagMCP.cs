@@ -114,6 +114,13 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
             public string User { get; set; }
         }
 
+        public class cls_Input_CheckPlateNoMCP_EndPlateNo
+        {
+            public string Plateno { get; set; }
+            public List<long> Idarea { get; set; }
+            public string User { get; set; }
+        }
+
         #endregion
 
         #region InputTagMcp
@@ -914,14 +921,14 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
 
         #endregion
 
-        #region CheckDelivery
+        #region CheckPlateNo
 
-        [HttpGet("Get_CheckDeliveryMCP_ShowData")]
-        public ActionResult Get_CheckDeliveryMCP_ShowData()
+        [HttpGet("Get_CheckPlateNoMCP_ShowData")]
+        public ActionResult Get_CheckPlateNoMCP_ShowData()
         {
             try
             {
-                var data = GetCheckDelivery_Data();
+                var data = GetCheckPlateNo_Data();
 
                 Response.StatusCode = StatusCodes.Status200OK;
                 return new JsonResult(data);
@@ -933,13 +940,61 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
             }
         }
 
-        //บันทึก
+        [HttpPost("Post_CheckPlateNoMCP_EndPlateNo")]
+        public ActionResult Post_CheckPlateNoMCP_EndPlateNo(cls_Input_CheckPlateNoMCP_EndPlateNo item)
+        {
+            try
+            {
+                DateTime now = DateTime.Now;
 
+                PN_PackingTagMCP_PlateNo add = new PN_PackingTagMCP_PlateNo
+                {
+                    PlateNo = item.Plateno,
+                    Status = 9,
+                    Print = 0,
+                    Start_ByDate = now,
+                    Start_ByUser = item.User,
+                    End_ByDate = now,
+                    End_ByUser = item.User,
+                    Create_ByDate = now,
+                    Create_ByUser = item.User,
+                    Update_ByDate = now,
+                    Update_ByUser = item.User,
+                };
 
-        private List<object> GetCheckDelivery_Data()
+                db.PN_PackingTagMCP_PlateNos.Add(add);
+                db.SaveChanges();
+
+                var matchList = item.Idarea.Select(areaId => new PN_PackingTagMCP_MatchAreaPlateNo {
+                    PN_PackingTagMCP_AreaHeader_Id = areaId,
+                    PN_PackingTagMCP_PlateNos_Id = add.ID
+                }).ToList();
+
+                db.PN_PackingTagMCP_MatchAreaPlateNos.AddRange(matchList);
+
+                var detailList = db.PN_PackingTagMCP_AreaHeaders.Where(d => item.Idarea.Contains(d.Id)).ToList();
+
+                foreach (var detail in detailList)
+                {
+                    detail.Status = 9;
+                }
+
+                db.SaveChanges();
+
+                Response.StatusCode = StatusCodes.Status200OK;
+                return new JsonResult(null);
+            }
+            catch (Exception ex)
+            {
+                Response.StatusCode = StatusCodes.Status500InternalServerError;
+                return new JsonResult(ex);
+            }
+        }
+
+        private List<object> GetCheckPlateNo_Data()
         {
             var data = (from z in db.PN_PackingTagMCP_AreaHeaders
-                        where z.Status == 8 
+                        where z.Status == 8
                         select new
                         {
                             z.Id,
@@ -1097,17 +1152,23 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                             join w in db.PN_PackingTagMCP_Statuses on z.Status equals w.ID
                             join v in db.PN_PackingTagMCP_Statuses on x.Status equals v.ID into vv
                             from u in vv.DefaultIfEmpty()
-                            join t in db.PN_PackingTagMCP_PlateNos on x.PN_PackingTagMCP_PlateNo_ID equals t.ID into tt
+                            join t in db.PN_PackingTagMCP_Factorys on z.Line equals t.Line into tt
                             from s in tt.DefaultIfEmpty()
-                            join r in db.PN_PackingTagMCP_Factorys on z.Line equals r.Line into rr
+                            join r in db.PN_PackingTagMCP_AreaDetails on x.ID equals r.PD_PackingTagMCP_Details_Id into rr
                             from q in rr.DefaultIfEmpty()
+                            join p in db.PN_PackingTagMCP_AreaHeaders on q.PN_PackingTagMCP_AreaHeader_Id equals p.Id into pp
+                            from o in pp.DefaultIfEmpty()
+                            join n in db.PN_PackingTagMCP_MatchAreaPlateNos on o.Id equals n.PN_PackingTagMCP_AreaHeader_Id into nn
+                            from m in nn.DefaultIfEmpty()
+                            join l in db.PN_PackingTagMCP_PlateNos on m.PN_PackingTagMCP_PlateNos_Id equals l.ID into ll
+                            from k in ll.DefaultIfEmpty()
                             where !new[] { 0, 3, 5 }.Contains(z.Status) && (z.DeliveryDateTrue >= datatimefdate && z.DeliveryDateTrue <= datatimetdate)
                             select new
                             {
                                 z.ID,
                                 z.ProductionOrderIDMCP,
                                 z.Line,
-                                q.Factory,
+                                s.Factory,
                                 z.ShopName,
                                 z.Seq,
                                 z.ProductID,
@@ -1131,8 +1192,9 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                                 PrintDate = z.Status == 2 ? (DateTime?)z.Update_ByDate : null,
                                 CheckUser = x != null && x.Status == 6 ? x.Update_ByUser : null,
                                 CheckDate = x != null && x.Status == 6 ? (DateTime?)x.Update_ByDate : null,
-                                PlateNo = s != null ? s.PlateNo : null,
-                                PlateDate = s != null ? (DateTime?)s.Start_ByDate : null
+                                AreaName = o != null ? o.Name : null,
+                                PlateNo = m != null ? k.PlateNo : null,
+                                PlateDate = m != null ? (DateTime?)k.Start_ByDate : null
                             }).OrderBy(r => r.ID).ThenBy(r => r.LabelSubIndex == null).ThenBy(r => r.LabelSubIndex ?? 0).ToList();
 
                 Response.StatusCode = StatusCodes.Status200OK;
@@ -1156,17 +1218,23 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                             join w in db.PN_PackingTagMCP_Statuses on z.Status equals w.ID
                             join v in db.PN_PackingTagMCP_Statuses on x.Status equals v.ID into vv
                             from u in vv.DefaultIfEmpty()
-                            join t in db.PN_PackingTagMCP_PlateNos on x.PN_PackingTagMCP_PlateNo_ID equals t.ID into tt
+                            join t in db.PN_PackingTagMCP_Factorys on z.Line equals t.Line into tt
                             from s in tt.DefaultIfEmpty()
-                            join r in db.PN_PackingTagMCP_Factorys on z.Line equals r.Line into rr
+                            join r in db.PN_PackingTagMCP_AreaDetails on x.ID equals r.PD_PackingTagMCP_Details_Id into rr
                             from q in rr.DefaultIfEmpty()
-                            where (z.Status == 1 || z.Status == 2) && z.ID == item.id && x.LabelSubIndex == item.index
+                            join p in db.PN_PackingTagMCP_AreaHeaders on q.PN_PackingTagMCP_AreaHeader_Id equals p.Id into pp
+                            from o in pp.DefaultIfEmpty()
+                            join n in db.PN_PackingTagMCP_MatchAreaPlateNos on o.Id equals n.PN_PackingTagMCP_AreaHeader_Id into nn
+                            from m in nn.DefaultIfEmpty()
+                            join l in db.PN_PackingTagMCP_PlateNos on m.PN_PackingTagMCP_PlateNos_Id equals l.ID into ll
+                            from k in ll.DefaultIfEmpty()
+                            where !new[] { 0, 3, 5 }.Contains(z.Status) && z.ID == item.id && x.LabelSubIndex == item.index
                             select new
                             {
                                 z.ID,
                                 z.ProductionOrderIDMCP,
                                 z.Line,
-                                q.Factory,
+                                s.Factory,
                                 z.ShopName,
                                 z.Seq,
                                 z.ProductID,
@@ -1190,8 +1258,9 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                                 PrintDate = z.Status == 2 ? (DateTime?)z.Update_ByDate : null,
                                 CheckUser = x != null && x.Status == 6 ? x.Update_ByUser : null,
                                 CheckDate = x != null && x.Status == 6 ? (DateTime?)x.Update_ByDate : null,
-                                PlateNo = s != null ? s.PlateNo : null,
-                                PlateDate = s != null ? (DateTime?)s.Start_ByDate : null
+                                AreaName = o != null ? o.Name : null,
+                                PlateNo = m != null ? k.PlateNo : null,
+                                PlateDate = m != null ? (DateTime?)k.Start_ByDate : null
                             }).OrderBy(r => r.ID).ThenBy(r => r.LabelSubIndex == null).ThenBy(r => r.LabelSubIndex ?? 0).ToList();
 
                 Response.StatusCode = StatusCodes.Status200OK;
@@ -1217,7 +1286,7 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
 
                 var data = (from z in db.PN_PackingTagMCP_PlateNos
                             join y in db.PN_PackingTagMCP_Statuses on z.Status equals y.ID
-                            where (z.Status == 7 || z.Status == 8) && z.Start_ByDate >= datatimefdate && z.Start_ByDate <= datatimetdate
+                            where z.Start_ByDate >= datatimefdate && z.Start_ByDate <= datatimetdate
                             select new
                             {
                                 z.ID,
@@ -1261,17 +1330,23 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                             join w in db.PN_PackingTagMCP_Statuses on z.Status equals w.ID
                             join v in db.PN_PackingTagMCP_Statuses on x.Status equals v.ID into vv
                             from u in vv.DefaultIfEmpty()
-                            join t in db.PN_PackingTagMCP_PlateNos on x.PN_PackingTagMCP_PlateNo_ID equals t.ID into tt
+                            join t in db.PN_PackingTagMCP_Factorys on z.Line equals t.Line into tt
                             from s in tt.DefaultIfEmpty()
-                            join r in db.PN_PackingTagMCP_Factorys on z.Line equals r.Line into rr
+                            join r in db.PN_PackingTagMCP_AreaDetails on x.ID equals r.PD_PackingTagMCP_Details_Id into rr
                             from q in rr.DefaultIfEmpty()
-                            where (z.Status == 1 || z.Status == 2) && x.PN_PackingTagMCP_PlateNo_ID == item
+                            join p in db.PN_PackingTagMCP_AreaHeaders on q.PN_PackingTagMCP_AreaHeader_Id equals p.Id into pp
+                            from o in pp.DefaultIfEmpty()
+                            join n in db.PN_PackingTagMCP_MatchAreaPlateNos on o.Id equals n.PN_PackingTagMCP_AreaHeader_Id into nn
+                            from m in nn.DefaultIfEmpty()
+                            join l in db.PN_PackingTagMCP_PlateNos on m.PN_PackingTagMCP_PlateNos_Id equals l.ID into ll
+                            from k in ll.DefaultIfEmpty()
+                            where !new[] { 0, 3, 5 }.Contains(z.Status) && k.ID == item
                             select new
                             {
                                 z.ID,
                                 z.ProductionOrderIDMCP,
                                 z.Line,
-                                q.Factory,
+                                s.Factory,
                                 z.ShopName,
                                 z.Seq,
                                 z.ProductID,
@@ -1295,8 +1370,9 @@ namespace TLP.API.DataCenter.Controllers.CustomerPackingTag
                                 PrintDate = z.Status == 2 ? (DateTime?)z.Update_ByDate : null,
                                 CheckUser = x != null && x.Status == 6 ? x.Update_ByUser : null,
                                 CheckDate = x != null && x.Status == 6 ? (DateTime?)x.Update_ByDate : null,
-                                PlateNo = s != null ? s.PlateNo : null,
-                                PlateDate = s != null ? (DateTime?)s.Start_ByDate : null
+                                AreaName = o != null ? o.Name : null,
+                                PlateNo = m != null ? k.PlateNo : null,
+                                PlateDate = m != null ? (DateTime?)k.Start_ByDate : null
                             }).OrderBy(r => r.ID).ThenBy(r => r.LabelSubIndex == null).ThenBy(r => r.LabelSubIndex ?? 0).ToList<object>();
 
                 return data;
